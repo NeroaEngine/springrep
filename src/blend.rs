@@ -930,11 +930,14 @@ fn blend_with(
     }
     let picked = pick(body, pairs, skip, true)?;
     // An edge whose faces come flush partway along it and turn the other way is convex on one
-    // side of that point and concave on the other: it is cut there, both pieces between the same
-    // faces and so picked again, each blend dying out where its faces touch ([`rolling`]'s
-    // `Vanish`), the concave one first, as below.
+    // side of that point and concave on the other: a round is cut there, both pieces between the
+    // same faces and so picked again, each dying out where its faces touch ([`rolling`]'s
+    // `Vanish`), the concave one first, as below. Only one such point a chain is built so: with
+    // more, convex and concave pieces alternate along it, and that is refused below. A chamfer
+    // does not die out to a point, and is refused as between faces that meet tangentially.
     let flips: Vec<(EdgeId, Vec<f64>)> = picked
         .iter()
+        .filter(|_| matches!(kind, Kind::Fillet { .. }))
         .map(|pk| (pk.edge, run::flips(body, pk.edge)))
         .filter(|(_, ts)| !ts.is_empty())
         .collect();
