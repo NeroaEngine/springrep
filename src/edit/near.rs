@@ -545,14 +545,14 @@ fn turned_slab(s: &Brep, f: FaceId, by: f64, feature: &str) -> Result<Brep> {
             }
             // A seam runs along the meridian, its ends on the parallels.
             Some(_) if n == 2 => continue,
-            Some(c) if let Some(a) = meridian_at(c, x.range) => {
-                let apart = |b: &f64| (a - b + PI).rem_euclid(TAU) - PI;
-                if !meridians.iter().any(|b| apart(b).abs() <= tol::ANGULAR) {
-                    meridians.push(a);
+            Some(c) => {
+                if let Some(a) = meridian_at(c, x.range) {
+                    let apart = |b: &f64| (a - b + PI).rem_euclid(TAU) - PI;
+                    if !meridians.iter().any(|b| apart(b).abs() <= tol::ANGULAR) {
+                        meridians.push(a);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            Some(_) => {
                 return unsupported(
                     "the slab of a face of revolution bounded by other than its parallels",
                 );
