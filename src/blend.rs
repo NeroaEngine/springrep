@@ -1,4 +1,5 @@
-//! Chamfers and fillets on solid edges. Each comes three ways: `fillet` and `chamfer` pick every
+//! Chamfers and fillets on solid edges. [`fillet_with`] and [`chamfer_with`] take settings and
+//! select by name or id. With the default settings, `fillet` and `chamfer` pick every
 //! edge where the surfaces of two named faces meet; the `_named` forms take [`EdgeName`]s, which
 //! can also pick only where the faces carrying the names meet; the `_edges` forms take the edges
 //! themselves. The shaped blends (`shaped`) take edges or faces.
@@ -54,6 +55,8 @@
 //! tolerance of the one asked for, at which the balls' centres are one point. Three or more
 //! chamfers close with the plane through the points where their contact lines cross.
 
+mod options;
+pub use options::*;
 pub(crate) mod shaped;
 
 pub use shaped::{
@@ -143,16 +146,6 @@ pub fn chamfer(body: &Brep, pairs: &[(&str, &str)], distance: f64, feature: &str
     twins::chamfer(&Ctx::NONE, body, pairs, distance, feature)
 }
 
-fn chamfer_in(
-    ctx: &Ctx,
-    body: &Brep,
-    pairs: &[(&str, &str)],
-    distance: f64,
-    feature: &str,
-) -> Result<Brep> {
-    chamfer_named_in(ctx, body, &by_surface(pairs), distance, feature)
-}
-
 /// [`chamfer`] of the edges `pairs` name.
 pub fn chamfer_named(
     body: &Brep,
@@ -216,16 +209,6 @@ fn chamfer_two_named_in(
 /// operation; the round faces are `<feature>.round_<i>` and a vertex blend `<feature>.corner`.
 pub fn fillet(body: &Brep, pairs: &[(&str, &str)], radius: f64, feature: &str) -> Result<Brep> {
     twins::fillet(&Ctx::NONE, body, pairs, radius, feature)
-}
-
-fn fillet_in(
-    ctx: &Ctx,
-    body: &Brep,
-    pairs: &[(&str, &str)],
-    radius: f64,
-    feature: &str,
-) -> Result<Brep> {
-    fillet_named_in(ctx, body, &by_surface(pairs), radius, feature)
 }
 
 /// [`fillet`] of `edges` themselves, each between two faces. Every face keeps its names.
@@ -2904,6 +2887,11 @@ pub(crate) fn picked_edges(body: &Brep, pair: &EdgeName) -> Result<Vec<EdgeId>> 
 /// whole chain of each edge it names, tangent or kinked that slightly. An edge two pairs pick is
 /// blended once and carries both pairs' names.
 fn pick(body: &Brep, pairs: &[EdgeName], skip: &[Point3], strict: bool) -> Result<Vec<Picked>> {
+    Ok(run_on(body, named(body, pairs, skip, strict)?, CHAIN_ANGLE))
+}
+
+/// The edges named directly, before following their chains. A variable radius needs one such edge.
+fn named(body: &Brep, pairs: &[EdgeName], skip: &[Point3], strict: bool) -> Result<Vec<Picked>> {
     let skipped = |e: EdgeId| {
         let edge = body.edge(e);
         edge.curve.as_ref().is_some_and(|c| {
@@ -2999,12 +2987,12 @@ fn pick(body: &Brep, pairs: &[EdgeName], skip: &[Point3], strict: bool) -> Resul
         )));
     }
 
-    Ok(run_on(body, out))
+    Ok(out)
 }
 
-/// `picked`, then every edge a picked one runs on into within [`CHAIN_ANGLE`], over a face the
+/// `picked`, then every edge a picked one runs on into within `chain_angle`, over a face the
 /// two share and with the same convexity, each carrying the pairs of the edge it runs on from.
-fn run_on(body: &Brep, mut out: Vec<Picked>) -> Vec<Picked> {
+fn run_on(body: &Brep, mut out: Vec<Picked>, chain_angle: f64) -> Vec<Picked> {
     let mut uses: HashMap<EdgeId, Vec<CoedgeId>> = HashMap::default();
     for c in body.coedge_ids() {
         uses.entry(body.coedge(c).edge).or_default().push(c);
@@ -3039,7 +3027,7 @@ fn run_on(body: &Brep, mut out: Vec<Picked>) -> Vec<Picked> {
             };
             let p = body.vertex(v).point;
             let convex = run::convex(body, pk.coedges[0]);
-            // The edge that runs on here: one that leaves within `CHAIN_ANGLE` of the way the
+            // The edge that runs on here: one that leaves within `chain_angle` of the way the
             // picked edge arrives, the nearest where several do.
             let mut next: Option<(f64, Picked)> = None;
             for &e in at_vertex.get(&v).into_iter().flatten() {
@@ -3053,7 +3041,7 @@ fn run_on(body: &Brep, mut out: Vec<Picked>) -> Vec<Picked> {
                     continue;
                 };
                 let turn = d.dot(-d2).clamp(-1.0, 1.0).acos();
-                if turn > CHAIN_ANGLE {
+                if turn > chain_angle {
                     continue;
                 }
                 // The face it shares keeps its place. Where it runs straight on, the other must
