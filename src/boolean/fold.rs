@@ -549,17 +549,12 @@ fn spans(c: &Curve, (t0, t1): (f64, f64)) -> Option<Vec<Span>> {
             let mut ks = vec![a];
             ks.extend(sp.breakpoints(a, z));
             ks.push(z);
-            // A span shorter than a spline tells its knots apart by has no piece of its own:
-            // its points lie within that of the next span's end, far inside the tolerance the
-            // spans are clipped with.
-            let (lo, hi) = sp.domain();
-            let least = 1e-9 * (hi - lo);
             ks.windows(2)
-                .filter(|w| w[1] - w[0] > least)
+                .filter(|w| w[1] > w[0])
                 .map(|w| {
                     sp.segment(w[0], w[1])
                         .ok()
-                        .map(|x| (x.control_points().to_vec(), (w[0], w[1])))
+                        .map(|x| (x.control_points().to_vec(), x.domain()))
                 })
                 .collect()
         }
@@ -1501,5 +1496,13 @@ mod tests {
         let cusp = NurbsSurface::new((3, 1), knots, (4, 2), ctrl, None).unwrap();
         assert!(one_place(&cusp, at(-1e-4), at(1e-4)));
         assert!(!one_place(&cusp, at(-1e-2), at(1e-2)));
+    }
+
+    #[test]
+    fn a_span_beside_one_of_far_longer_parameters_is_kept() {
+        let ctrl = [0.0, 10.0, 20.0].map(|x| Vec3::X * x).to_vec();
+        let s = crate::geom::BSpline::new(1, vec![0.0, 0.0, 1.0, 1e10, 1e10], ctrl).unwrap();
+        let spans = spans(&Curve::BSpline(s), (0.0, 0.5)).unwrap();
+        assert_eq!(spans, [(vec![Vec3::ZERO, Vec3::X * 5.0], (0.0, 0.5))]);
     }
 }

@@ -902,17 +902,27 @@ impl BSpline {
     pub(crate) fn segment(&self, a: f64, b: f64) -> Result<BSpline> {
         let p = self.degree;
         // An end on a knot to rounding is on it: one inserted beside it would leave a span too
-        // short to carry a direction.
+        // short to carry a direction. Where another span's parameters run far longer, an end may
+        // be that near a knot in them and far from it along the curve: it stays where it is.
         let (lo, hi) = self.domain();
         let near = 1e-9 * (hi - lo);
         let snap = |t: f64| {
             self.knots
                 .iter()
                 .copied()
-                .find(|k| (k - t).abs() <= near)
+                .min_by(|j, k| (j - t).abs().total_cmp(&(k - t).abs()))
+                .filter(|&k| {
+                    let speed = self.eval_ders(t, 1)[1].norm();
+                    (k - t).abs() <= near.min(tol::param(speed))
+                })
                 .unwrap_or(t)
         };
-        let (a, b) = (snap(a), snap(b));
+        // A piece whose two ends are both on one knot keeps its own ends.
+        let (a, b) = match (snap(a), snap(b)) {
+            (x, y) if x < y => (x, y),
+            _ if a < b => (a, b),
+            _ => return invalid("a spline's piece has a length"),
+        };
         let count = |s: &BSpline, t: f64| s.knots.iter().filter(|&&x| x == t).count();
         let s = self.with_knot(a, p.saturating_sub(count(self, a)))?;
         let s = s.with_knot(b, p.saturating_sub(count(&s, b)))?;
@@ -1485,5 +1495,28 @@ mod tests {
             );
             assert!(same(&ring, &open, open.domain()) < 1e-12, "{lo}");
         }
+    }
+
+    #[test]
+    fn a_piece_keeps_its_ends_beside_a_far_longer_span_and_where_it_is_a_hair_long() {
+        let hair = 1e-12;
+        for (end, pieces) in [
+            (1e10, [(0.0, 0.5), (0.25, 0.75), (0.5, 1e10)]),
+            (2.0, [(0.0, hair), (1.0, 1.0 + hair), (2.0 - hair, 2.0)]),
+        ] {
+            let ctrl = [0.0, 10.0, 20.0].map(|x| Vec3::X * x).to_vec();
+            let s = BSpline::new(1, vec![0.0, 0.0, 1.0, end, end], ctrl).unwrap();
+            for (a, b) in pieces {
+                let piece = s.segment(a, b).unwrap();
+                assert_eq!(piece.domain(), (a, b));
+                for t in [a, 0.5 * (a + b), b] {
+                    assert!(piece.eval(t).dist(s.eval(t)) < 1e-13, "{t} of {a}..{b}");
+                }
+            }
+        }
+        // One that turns back through its start at t = 0.4, a knot that near only in space.
+        let ctrl = [0.0, -2.0, 6.0, 7.0, 8.0].map(|x| Vec3::X * x).to_vec();
+        let s = BSpline::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1e10, 1e10, 1e10], ctrl).unwrap();
+        assert_eq!(s.segment(0.4, 0.8).unwrap().domain(), (0.4, 0.8));
     }
 }
