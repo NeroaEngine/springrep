@@ -896,23 +896,27 @@ impl BSpline {
         BSpline::new(p, knots, ctrl)
     }
 
+    /// `t`, or the knot it is on to rounding: a knot inserted beside another would leave a span
+    /// too short to carry a direction, so a piece that ends that near a knot ends on it.
+    pub(crate) fn on_knot(&self, t: f64) -> f64 {
+        let (lo, hi) = self.domain();
+        let near = 1e-9 * (hi - lo);
+        self.knots
+            .iter()
+            .copied()
+            .find(|k| (k - t).abs() <= near)
+            .unwrap_or(t)
+    }
+
     /// This open spline's piece from `a` to `b` inside its domain, as a spline clamped at both:
     /// each inserted until it has `p` knots, where the curve passes through a control point, and
     /// the control points from the one to the other kept.
     pub(crate) fn segment(&self, a: f64, b: f64) -> Result<BSpline> {
         let p = self.degree;
-        // An end on a knot to rounding is on it: one inserted beside it would leave a span too
-        // short to carry a direction.
-        let (lo, hi) = self.domain();
-        let near = 1e-9 * (hi - lo);
-        let snap = |t: f64| {
-            self.knots
-                .iter()
-                .copied()
-                .find(|k| (k - t).abs() <= near)
-                .unwrap_or(t)
-        };
-        let (a, b) = (snap(a), snap(b));
+        let (a, b) = (self.on_knot(a), self.on_knot(b));
+        if a >= b {
+            return invalid("a spline's piece ends past where it starts");
+        }
         let count = |s: &BSpline, t: f64| s.knots.iter().filter(|&&x| x == t).count();
         let s = self.with_knot(a, p.saturating_sub(count(self, a)))?;
         let s = s.with_knot(b, p.saturating_sub(count(&s, b)))?;
@@ -1472,6 +1476,9 @@ mod tests {
         let piece = s.segment(at(0.2), at(0.8)).unwrap();
         assert_eq!(piece.domain(), (at(0.2), at(0.8)));
         assert!(same(&s, &piece, piece.domain()) < 1e-13);
+        // A piece from a hair before a knot to the knot is no piece: both ends are on the knot.
+        let knot = s.knots()[5];
+        assert!(s.segment(knot - 1e-13 * (hi - lo), knot).is_err());
         // A closed one opened inside a span and at one of its knots runs once round from there.
         let ring = BSpline::interpolate_periodic(&pts).unwrap();
         let (r0, r1) = ring.domain();
