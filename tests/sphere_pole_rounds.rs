@@ -32,10 +32,17 @@ use springrep::{
 
 const R: f64 = 10.0;
 
-fn parts() -> (Brep, Brep) {
+/// The ball and the rod, its axis turned by `phi` about z from x = 4, y = 0: the round is the
+/// same, turned, and takes or adds the same, but crosses the ball's seam at the pole obliquely.
+fn parts(phi: f64) -> (Brep, Brep) {
     let ball = sphere(&Frame::WORLD, R, "ball").unwrap();
     let rod = cylinder(
-        &Frame::new(Vec3::new(4.0, 0.0, -14.0), Vec3::Z, Vec3::X).unwrap(),
+        &Frame::new(
+            Vec3::new(4.0 * phi.cos(), 4.0 * phi.sin(), -14.0),
+            Vec3::Z,
+            Vec3::X,
+        )
+        .unwrap(),
         3.0,
         28.0,
         "rod",
@@ -179,27 +186,33 @@ fn close(got: f64, want: f64, face: f64) {
     assert!(off <= 1e-7 * face, "{got} against {want}: {off:.2e}");
 }
 
+/// The round of the hole's rim, or of the rod's foot where `joined`, with the rod turned by `phi`.
+fn check_round(phi: f64, joined: bool) {
+    let (ball, rod) = parts(phi);
+    let body = if joined {
+        union(&ball, &rod).unwrap()
+    } else {
+        difference(&ball, &rod).unwrap()
+    };
+    // The loop on the far side from the axis, 7 out, where z = √51.
+    let at = Point3::new(7.0 * phi.cos(), 7.0 * phi.sin(), 51f64.sqrt());
+    let (out, face) = rounded(&body, at);
+    let changed = (measure::volume(&out) - measure::volume(&body)).abs();
+    close(changed, round_volume(joined), face);
+}
+
 #[test]
 fn a_hole_rims_round_over_a_balls_pole_takes_the_seam_under_it() {
-    let (ball, rod) = parts();
-    let body = difference(&ball, &rod).unwrap();
-    // The rim at y = 0 on the far side from the axis, where z = √51.
-    let (out, face) = rounded(&body, Point3::new(7.0, 0.0, 51f64.sqrt()));
-    close(
-        measure::volume(&body) - measure::volume(&out),
-        round_volume(false),
-        face,
-    );
+    check_round(0.0, false);
 }
 
 #[test]
 fn a_rods_foot_round_over_a_balls_pole_takes_the_seam_under_it() {
-    let (ball, rod) = parts();
-    let body = union(&ball, &rod).unwrap();
-    let (out, face) = rounded(&body, Point3::new(7.0, 0.0, 51f64.sqrt()));
-    close(
-        measure::volume(&out) - measure::volume(&body),
-        round_volume(true),
-        face,
-    );
+    check_round(0.0, true);
+}
+
+#[test]
+fn rounds_over_a_balls_pole_cross_its_seam_there_obliquely() {
+    check_round(0.7, false);
+    check_round(0.7, true);
 }
