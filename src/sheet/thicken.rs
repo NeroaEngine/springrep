@@ -100,8 +100,8 @@ fn thicken_in(
     if !(front >= 0.0 && back >= 0.0 && (front + back).is_finite()) {
         return invalid("a sheet's thickness on each side must be finite and at least zero");
     }
-    if front + back <= tol::LINEAR {
-        return invalid("a thickened sheet must be thicker than the tolerance");
+    if front.max(back) <= tol::LINEAR {
+        return invalid("a thickened sheet needs one side thicker than the tolerance");
     }
     valid_sheet(sheet)?;
     let (mut front, mut back) = (front, back);
