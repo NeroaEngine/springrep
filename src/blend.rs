@@ -1374,9 +1374,13 @@ fn blend_settled(
                             }
                         });
                         match parts {
-                            Ok(out) => return Ok(out),
+                            // An edge only the chain reached has no name to pick it again by once
+                            // the first pass has taken the edge it runs on from.
+                            Ok(out) if !picked.iter().any(|pk| remains(body, pk.edge, &out)) => {
+                                return Ok(out);
+                            }
                             Err(Error::Canceled) => return Err(Error::Canceled),
-                            Err(_) => Err(e),
+                            _ => Err(e),
                         }
                     }
                 }
